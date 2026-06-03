@@ -1,0 +1,60 @@
+# need to edit this file to actually represent our app (need to make tests for all of this and a test env)
+stages:
+  - test
+  - build
+
+# -------------------------
+# Shared defaults
+# -------------------------
+default:
+  image: node:20
+  cache:
+    key: ${CI_COMMIT_REF_SLUG}
+    paths:
+      - frontend/POSmart/node_modules/
+      - backend/node_modules/
+
+# -------------------------
+# Frontend tests
+# -------------------------
+frontend_tests:
+  stage: test
+  script:
+    - cd frontend/POSmart
+    - npm ci
+    - npm test -- --watch=false
+
+# -------------------------
+# Backend unit tests
+# -------------------------
+# backend_unit_tests:
+#  stage: test
+#  script:
+#    - cd backend
+#    - npm ci
+#    - NODE_ENV=test npm run test:unit
+
+# -------------------------
+# Backend integration tests
+# -------------------------
+#backend_integration_tests:
+#  stage: test
+#  script:
+#    - cd backend
+#    - npm ci
+#    - NODE_ENV=test npm run test:integration
+
+# -------------------------
+# Backend Docker build
+# -------------------------
+backend_docker_build:
+  stage: build
+  image: docker:24
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  script:
+    - docker build -t backend:${CI_COMMIT_SHA} ./backend
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: on_success
+    - when: manual

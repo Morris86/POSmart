@@ -1,0 +1,266 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+// ==========================================================
+//  GENERATOR & DATASOURCE
+// ==========================================================
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../generated/prisma"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================================
+//  RESTAURANT — top-level organization
+// ==========================================================
+
+model Restaurant {
+  id          Int            @id @default(autoincrement())
+  name        String
+  address     String
+  stripeId    String         @default("")
+  createdAt   DateTime       @default(now())
+
+  users       User[]
+  tables      Table[]
+  menuItems   MenuItem[]
+  floors       Floor[]  
+  categories  MenuCategory[]
+  orders      Order[]
+
+  optionGroups MenuItemOptionGroup[]
+  options      MenuItemOption[]
+}
+
+
+// ==========================================================
+//  USERS (Owner, Cashier, Server, Manager)
+// ==========================================================
+
+model User {
+  id           Int         @id @default(autoincrement())
+  name         String
+  username     String      @unique
+  password     String      
+  role         Role
+  createdAt    DateTime    @default(now())
+
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
+  restaurantId Int
+
+  orders       Order[]
+}
+
+enum Role {
+  OWNER
+  SERVER
+}
+
+
+// ==========================================================
+//  TABLES (per restaurant)
+// ==========================================================
+
+model Floor {
+  id           Int        @id @default(autoincrement())
+  label        String
+  
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
+  restaurantId Int
+
+  tables       Table[]
+}
+
+model Table {
+  id           Int         @id @default(autoincrement())
+  number       Int
+  status       TableStatus @default(AVAILABLE)
+  x            Float  
+  y            Float
+  w            Float
+  h            Float
+  shape        TableShape  @default(square)
+
+  floor        Floor       @relation(fields: [floorId], references: [id])
+  floorId      Int
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
+  restaurantId Int
+
+  order        Order?
+  orderId       Int
+}
+
+enum TableShape {
+  square
+  rect
+  round
+}
+
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  DIRTY
+}
+
+
+// ==========================================================
+//  MENU CATEGORIES (e.g., Burgers, Drinks, Sides)
+// ==========================================================
+
+model MenuCategory {
+  id            Int       @id @default(autoincrement())
+  name          String
+
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id])
+  restaurantId  Int
+
+  menuItems     MenuItem[]
+}
+
+
+// ==========================================================
+//  MENU ITEMS (product in the menu)
+// ==========================================================
+
+model MenuItem {
+  id            Int        @id @default(autoincrement())
+  name          String
+  description   String
+  price         Float
+  imageUrl      String?
+  isActive      Boolean @default(true)
+
+  category      MenuCategory? @relation(fields: [categoryId], references: [id])
+  categoryId    Int?
+
+  restaurant    Restaurant   @relation(fields: [restaurantId], references: [id])
+  restaurantId  Int
+
+  orderItems    OrderItem[]
+
+  options MenuItemOption[] @relation("UngroupedOptions")
+  optionGroups  MenuItemOptionGroup[] @relation("MenuItemGroups")
+  // a menuItem can exist inside a group (think fries in choose a side)
+  groupsContainingItem  MenuItemOptionGroup[] @relation("GroupContainsItems")  
+}
+
+
+// ==========================================================
+//  OPTION GROUPS (e.g. “Choose a Side”, “Add Cheese”)
+//  Reusable across many menu items
+// ==========================================================
+
+model MenuItemOptionGroup {
+  id        Int       @id @default(autoincrement())
+  name      String
+  required  Boolean   @default(false)
+  multiple  Boolean   @default(false)
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
+  restaurantId Int
+
+  options   MenuItemOption[] @relation("GroupedOptions")
+  menuItems MenuItem[]       @relation("MenuItemGroups")
+  containedItems MenuItem[]  @relation("GroupContainsItems")
+}
+
+// ==========================================================
+//  OPTIONS (e.g., Fries, Tots, Bacon, Extra Cheese)
+//  Always belongs to a group.
+// ==========================================================
+
+model MenuItemOption {
+  id         Int      @id @default(autoincrement())
+  name       String
+  priceDelta Float
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
+  restaurantId Int
+
+  optionGroup MenuItemOptionGroup[] @relation("GroupedOptions")
+  menuItems   MenuItem[]            @relation("UngroupedOptions")
+
+  orderItemOptions OrderItemOption[]
+}
+
+// ==========================================================
+//  ORDERS
+// ==========================================================
+
+model Order {
+  id          Int         @id @default(autoincrement())
+  status      OrderStatus @default(OPEN) // <-- change default to PENDING
+  createdAt   DateTime    @default(now())
+  subtotal    Float       @default(0)
+  tax         Float       @default(0)
+  total       Float       @default(0)
+  recUrl      String?
+  paymentIntentId   String? 
+
+  tableId     Int?        @unique
+  table       Table?      @relation(fields: [tableId], references: [id])
+
+  serverId    Int?
+  server      User?       @relation(fields: [serverId], references: [id])
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
+  restaurantId Int
+
+  items       OrderItem[]
+}
+
+enum OrderStatus {
+  PENDING   // <-- new status
+  OPEN
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+// ==========================================================
+//  ORDER ITEMS (line items: quantity + menu item)
+// ==========================================================
+
+model OrderItem {
+  id          Int       @id @default(autoincrement())
+
+  order       Order     @relation(fields: [orderId], references: [id])
+  orderId     Int
+
+  menuItem    MenuItem  @relation(fields: [menuItemId], references: [id])
+  menuItemId  Int
+
+  name        String
+  basePrice   Float
+
+  quantity    Int
+  totalPrice  Float // basePrice * quant + modifiers
+
+  status      OrderStatus @default(OPEN) // <-- add this
+
+  options     OrderItemOption[]
+}
+
+model OrderItemOption {
+  id            Int       @id @default(autoincrement())
+
+  orderItemId   Int
+  orderItem     OrderItem @relation(fields: [orderItemId], references: [id])
+
+  // Link to the original defined option (optional)
+  menuItemOptionId Int?
+  menuItemOption   MenuItemOption? @relation(fields: [menuItemOptionId], references: [id])
+
+  // Snapshot fields
+  name          String
+  priceChange   Float
+}
